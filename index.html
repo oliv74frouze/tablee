@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" data-build="12">
+<html lang="fr" data-build="13">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -404,6 +404,7 @@ button.mode{cursor:pointer;border:0;font:inherit;max-width:46vw;white-space:nowr
     </div>
     <div class="ai rec-only" id="aiBox">
       <p><b>Gagne du temps :</b> l'IA remplit la recette, tu n'as plus qu'à corriger.</p>
+      <p class="hint" id="aiTip">Astuce (facultatif) : écris d'abord le <b>nom du plat</b> au-dessus, même approximatif (« tajine d'agneau aux pruneaux »). L'IA s'en sert avec la photo pour une recette plus juste.</p>
       <div class="bar"><button class="btn pri" id="aiGo" style="flex:1 1 180px">Deviner depuis la photo du plat</button>
         <label class="btn" for="recFile" id="recGo" role="button" tabindex="0" style="flex:1 1 180px;cursor:pointer">Lire une recette en photo</label>
         <button class="btn" id="aiStop" style="display:none">Arrêter</button></div>
@@ -466,6 +467,6 @@ button.mode{cursor:pointer;border:0;font:inherit;max-width:46vw;white-space:nowr
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="app.js?b=12"></script>
+<script src="app.js?b=13"></script>
 </body>
 </html>

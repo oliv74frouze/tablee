@@ -1,5 +1,5 @@
 // Version de l'appli : si la page (index.html) est plus ancienne que ce script, on recharge une fois.
-const BUILD = '12';
+const BUILD = '13';
 if (document.documentElement.dataset.build !== BUILD){ try { if (sessionStorage.getItem('tablee_rl') !== BUILD){ sessionStorage.setItem('tablee_rl', BUILD); location.reload(); } } catch(e){} }
 'use strict';
 /* ================= utilitaires ================= */
@@ -506,6 +506,15 @@ function cmBlock(id){
   return `<div class="cmz">${head}<div class="cml">${L.map(c => `<div class="cm">${avatar(c.author)}<div class="bub"><b>${esc(nameOf(c.author))}</b> <span class="hint">${ago(c.at)}</span><p>${cmText(c.text)}</p></div></div>`).join('')}</div>
     ${S.canWrite ? `<form class="cmf" data-cmf="${id}"><input maxlength="400" placeholder="Un mot… (@ pour citer quelqu’un)" aria-label="Commentaire" autocomplete="off"><button class="btn pri">Envoyer</button></form>` : ''}</div>`;
 }
+/* ---------- bouton IA : il dit s'il utilisera la photo, le nom, ou les deux ---------- */
+function aiLabel(){
+  const b = $('#aiGo'), tip = $('#aiTip'); if (!b) return;
+  const name = ($('#cName') && $('#cName').value.trim()) || '', ph = C.blobs && C.blobs.some(Boolean), drink = C.kind === 'boisson';
+  b.textContent = name && ph ? 'Deviner depuis la photo et le nom' : name ? 'Deviner depuis le nom' : `Deviner depuis la photo du ${drink ? 'cocktail' : 'plat'}`;
+  if (tip) tip.style.display = name ? 'none' : '';
+}
+document.addEventListener('input', e => { if (e.target.id === 'cName') aiLabel(); });
+
 /* ---------- @mentions dans les commentaires ---------- */
 const mentionables = () => S.members.filter(m => m.id !== S.me && m.name);
 function cmText(t){
@@ -803,6 +812,7 @@ function openCompose(remakeRoot, editId, variantId){
 }
 function dataToBlob(u){ const [h, b] = u.split(','); const bin = atob(b); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], {type:(h.match(/:(.*?);/) || [,'image/jpeg'])[1]}); }
 function drawShots(){
+  setTimeout(aiLabel, 0);
   $('#shots').innerHTML = C.photos.map((src, i) => `<div class="shot"><img src="${src}" alt="Photo ${i+1}"><button data-rm="${i}" aria-label="Retirer la photo">✕</button></div>`).join('')
     + (C.photos.length < 3 ? `<label class="addshot" for="file" id="addShot" role="button" tabindex="0">${C.photos.length ? '+ Photo' : 'Prendre ou choisir une photo'}</label>` : '');
 }
@@ -909,7 +919,7 @@ async function runAI(){
   const name = $('#cName').value.trim(), blobs = C.blobs.filter(Boolean);
   if (!name && !blobs.length){ $('#aiMsg').textContent = 'Ajoute au moins une photo ou un nom.'; return; }
   aiCtl = new AbortController(); $('#aiGo').disabled = true; $('#aiStop').style.display = '';
-  $('#aiMsg').textContent = 'L’IA regarde ta photo et prépare la recette… (10 à 40 secondes)';
+  $('#aiMsg').textContent = (name && blobs.length ? `L’IA regarde ta photo et le nom « ${name} »` : name ? `L’IA prépare la recette « ${name} »` : 'L’IA regarde ta photo') + ' et prépare la recette… (10 à 40 secondes)';
   try {
     const r = await callAI('dish', {name, kind:C.kind, blobs});
     if (!r || typeof r !== 'object') throw {code:'invalid_json'};
@@ -1059,7 +1069,7 @@ $('#pasteBox').addEventListener('paste', e => {
   e.preventDefault(); e.target.value = '';
   if (files.length) addFiles(files); else toast('Aucune photo dans le presse-papiers : copie d’abord l’image depuis ta galerie.');
 });
-$('#cKind').onclick = e => { const b = e.target.closest('button'); if (!b) return; C.kind = b.dataset.k; applyKind(); };
+$('#cKind').onclick = e => { const b = e.target.closest('button'); if (!b) return; C.kind = b.dataset.k; applyKind(); aiLabel(); };
 $('#cClose').onclick = () => $('#compose').classList.remove('on');
 $('#dClose').onclick = closeDetail;
 $('#aiGo').onclick = runAI; $('#labGo').onclick = readLabel; $('#aiStop').onclick = () => aiCtl && aiCtl.abort();
