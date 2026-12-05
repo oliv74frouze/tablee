@@ -1,5 +1,5 @@
 // Version de l'appli : si la page (index.html) est plus ancienne que ce script, on recharge une fois.
-const BUILD = '13';
+const BUILD = '14';
 if (document.documentElement.dataset.build !== BUILD){ try { if (sessionStorage.getItem('tablee_rl') !== BUILD){ sessionStorage.setItem('tablee_rl', BUILD); location.reload(); } } catch(e){} }
 'use strict';
 /* ================= utilitaires ================= */
@@ -515,6 +515,36 @@ function aiLabel(){
 }
 document.addEventListener('input', e => { if (e.target.id === 'cName') aiLabel(); });
 
+/* ---------- quantités : changer une quantité dans les ingrédients la change aussi dans les étapes ---------- */
+const UNIT = '(?:kg|g|mg|l|cl|ml|dl|c\\.?\\s*à\\s*(?:s|c|soupe|café)\\.?|cuill(?:ère|ere)s?\\s*à\\s*(?:soupe|café)|litres?|cs|cc|pincées?|gousses?|tranches?|verres?|sachets?|boîtes?|branches?|feuilles?|brins?|tasses?|bottes?|morceaux?|filets?|pavés?)';
+const QTY = '(?:\\d+(?:[.,]\\d+)?(?:\\s*\\/\\s*\\d+)?|½|¼|¾)(?:\\s*(?:à|-)\\s*\\d+(?:[.,]\\d+)?)?';
+const STOP = new Set(['de','du','des','la','le','les','un','une','à','au','aux','en','et','ou','pour','frais','fraîche','fraîches','frais','gros','grosse','petit','petite','petits','petites','bien','environ']);
+const fold = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function parseIng(line){
+  const m = line.match(new RegExp('^\\s*(' + QTY + ')\\s*(?:(' + UNIT + ')(?![a-zà-ÿœ]))?\\.?\\s*(?:de\\s+|d[\'’]\\s*)?(.+)$', 'i'));
+  if (!m) return null;
+  const words = fold(m[3]).replace(/\(.*?\)/g, ' ').split(/[^a-zœæ]+/).filter(w => w.length > 2 && !STOP.has(w));
+  return words.length ? {qty:m[1].trim(), unit:(m[2] || '').trim(), rest:fold(m[3]).trim(), key:words[0].replace(/s$/, '')} : null;
+}
+const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*');
+const ACC = {a:'[aàâä]', e:'[eéèêë]', i:'[iîï]', o:'[oôö]', u:'[uùûü]', c:'[cç]'};
+const accRe = k => k.split('').map(ch => ACC[ch] || reEsc(ch)).join('');
+function syncQuantities(before, after){
+  const A = before.split('\n').map(parseIng).filter(Boolean), B = after.split('\n').map(parseIng).filter(Boolean);
+  let steps = $('#cSteps').value, n = 0;
+  for (const o of A){
+    const nw = B.find(x => x.rest === o.rest) || B.find(x => x.key === o.key && !A.some(y => y !== o && y.key === x.key));
+    if (!nw || (nw.qty === o.qty && fold(nw.unit) === fold(o.unit))) continue;
+    // « 200 g de farine », « 200 g farine », « 3 œufs » : l'ancienne quantité suivie, de près, du même ingrédient
+    const re = new RegExp('(^|[^\\d,.])' + reEsc(o.qty) + '(\\s*)' + (o.unit ? reEsc(o.unit) + '\\.?' : '') + '(?=[^\\n]{0,25}?' + accRe(o.key) + ')', 'gi');
+    steps = steps.split('\n').map(line => fold(line).includes(o.key) ? line.replace(re, (all, pre, sp) => { n++; return pre + nw.qty + sp + nw.unit; }) : line).join('\n');
+  }
+  if (n){ $('#cSteps').value = steps; toast(`Quantité mise à jour aussi dans les étapes (${n} endroit${n > 1 ? 's' : ''}).`); }
+}
+let ING_BEFORE = '';
+document.addEventListener('focusin', e => { if (e.target.id === 'cIng') ING_BEFORE = e.target.value; });
+document.addEventListener('change', e => { if (e.target.id === 'cIng' && ING_BEFORE && ING_BEFORE !== e.target.value){ syncQuantities(ING_BEFORE, e.target.value); ING_BEFORE = e.target.value; } });
+
 /* ---------- @mentions dans les commentaires ---------- */
 const mentionables = () => S.members.filter(m => m.id !== S.me && m.name);
 function cmText(t){
@@ -974,6 +1004,17 @@ const b64ToBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, 
 async function currentSub(){ try { const reg = await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch(e){ return null; } }
 async function saveSub(sub){ const j = sub.toJSON(); const r = await S.sb.rpc('save_push_sub', {ep:j.endpoint, k:j.keys.p256dh, a:j.keys.auth}); if (r.error) throw r.error; }
 let PUSH_ON = false, NOTIFY = {};
+// Test complet : l'appareil se réenregistre, puis le serveur lui envoie une vraie notification.
+async function pushTest(){
+  const b = $('#pushTest'); if (b){ b.disabled = true; b.textContent = 'Envoi…'; }
+  try {
+    const sub = await currentSub(); if (!sub){ PUSH_ON = false; renderPush('Cet appareil n’est plus abonné : touche « Activer les notifications ».'); return; }
+    await saveSub(sub);
+    const r = await pushFn({action:'test'}), ok = (r.results || []).some(x => x >= 200 && x < 300);
+    renderPush(ok ? `Notification envoyée par le serveur : elle doit apparaître dans quelques secondes${r.devices > 1 ? ` (sur tes ${r.devices} appareils)` : ''}. Si rien n’arrive, vérifie que les notifications de ton navigateur ou de Tablée sont autorisées dans les réglages du téléphone.`
+      : `Le service de notification a refusé l’envoi (code ${(r.results || []).join(', ') || 'aucun appareil'}). Touche « Tout désactiver », puis « Activer » pour réabonner cet appareil.`);
+  } catch(e){ renderPush('Test impossible : ' + ((e && e.message) || e) + '. Vérifie que la fonction « push » est à jour dans Supabase.'); }
+}
 async function loadNotify(){ try { const r = await S.sb.from('members').select('tribe_id, notify').eq('user_id', S.me); if (!r.error) (r.data || []).forEach(m => { NOTIFY[m.tribe_id] = m.notify !== false; }); } catch(e){} }
 async function toggleNotify(t){
   const on = NOTIFY[t] === false; NOTIFY[t] = on; renderPush();
@@ -982,9 +1023,10 @@ async function toggleNotify(t){
 async function refreshPush(){
   if (S.mode !== 'sb' || !pushOK()) { renderPush(); return; }
   const sub = Notification.permission === 'granted' ? await currentSub() : null;
-  PUSH_ON = !!sub; if (sub) saveSub(sub).catch(() => {});   // rattache l'appareil au compte connecté
+  PUSH_ON = !!sub; let err = '';
+  if (sub) try { await saveSub(sub); } catch(e){ err = 'Cet appareil n’a pas pu être enregistré pour les notifications : ' + ((e && e.message) || e); }   // rattache l'appareil au compte connecté
   if (sub) await loadNotify();
-  renderPush();
+  renderPush(err);
 }
 function renderPush(msg){
   const box = $('#pushBox'); if (!box) return;
@@ -1029,7 +1071,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('#pushOn')) enablePush();
   else if (e.target.closest('#pushOff')) disablePush();
   else if (e.target.closest('[data-ntr]')) toggleNotify(e.target.closest('[data-ntr]').dataset.ntr);
-  else if (e.target.closest('#pushTest')) (async () => { const reg = await navigator.serviceWorker.ready; reg.showNotification(S.tribe ? S.tribe.name : 'Tablée', {body:'Voilà à quoi ressemblera une notification de Tablée.', icon:'icons/icon-192.png', badge:'icons/badge-96.png'}); })();
+  else if (e.target.closest('#pushTest')) pushTest();
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.openPost) openFromNotif(e.data.openPost); });
 

@@ -94,7 +94,7 @@ async function handle(req: Request): Promise<Response> {
     return k;
   };
   if (body.action === "key") return json({ key: (await getKeys()).pub });
-  if (body.action !== "notify" && body.action !== "comment") return json({ error: "bad_request" }, 400);
+  if (body.action !== "notify" && body.action !== "comment" && body.action !== "test") return json({ error: "bad_request" }, 400);
 
   // Qui appelle ? Seul l'auteur d'un post qui vient d'être publié peut déclencher sa notification.
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
@@ -107,6 +107,18 @@ async function handle(req: Request): Promise<Response> {
     try { const st = await send(s, msg, keys, subject); if (st >= 200 && st < 300) sent++; else if (st === 404 || st === 410) { gone++; await admin.from("push_subs").delete().eq("endpoint", s.endpoint); } }
     catch (e) { console.error("push", e); }
   };
+
+  // ----- test de bout en bout : envoie une notification à tous les appareils de la personne qui appelle -----
+  if (body.action === "test") {
+    const { data: subs } = await admin.from("push_subs").select("endpoint, p256dh, auth").eq("user_id", me);
+    const results: number[] = [];
+    for (const s of subs || []) {
+      try { const st = await send(s, { title: "Tablée", body: "Test réussi : les notifications arrivent bien sur cet appareil.", url: "./", tag: "test" }, keys, subject);
+        results.push(st); if (st === 404 || st === 410) await admin.from("push_subs").delete().eq("endpoint", s.endpoint); }
+      catch (e) { console.error("push test", e); results.push(0); }
+    }
+    return json({ devices: (subs || []).length, results });
+  }
 
   // ----- un commentaire : prévenir l'auteur de la recette et ceux qui l'ont déjà commentée -----
   if (body.action === "comment") {
