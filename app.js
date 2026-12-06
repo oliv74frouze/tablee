@@ -1,5 +1,5 @@
 // Version de l'appli : si la page (index.html) est plus ancienne que ce script, on recharge une fois.
-const BUILD = '17';
+const BUILD = '18';
 if (document.documentElement.dataset.build !== BUILD){ try { if (sessionStorage.getItem('tablee_rl') !== BUILD){ sessionStorage.setItem('tablee_rl', BUILD); location.reload(); } } catch(e){} }
 'use strict';
 /* ================= utilitaires ================= */
@@ -133,7 +133,7 @@ async function createTribe(){
   $('#tCreate').disabled = true;
   const r = await S.sb.rpc('create_tribe', {tribe_name:name}); $('#tCreate').disabled = false;
   if (r.error){ $('#tErr').textContent = 'Création impossible : réessaie.'; return; }
-  $('#tName').value = ''; await loadTribes();
+  $('#tName').value = ''; await loadTribes(); S.openTribe = r.data && r.data.id;
   const t = S.tribes.find(x => x.id === (r.data && r.data.id)) || S.tribes[0];
   if (!t){ $('#tErr').textContent = 'Ta tribu est créée, mais l’appli n’arrive pas à la lire : la base n’est pas complètement configurée. (' + (S.tribesErr || 'liste vide') + ')'; return; }
   await enterTribe(t);
@@ -156,7 +156,7 @@ let rtChan = null, reloadT = null;
 async function enterTribe(t){
   S.tribe = t; store.set('tablee_tribe', t.id);
   $('#gate').classList.remove('on');
-  const m = $('#mode'); m.textContent = t.name; m.classList.remove('local');
+  const m = $('#mode'); m.textContent = t.name; m.classList.remove('local'); m.style.display = 'none';
   $('#feed').innerHTML = '<p class="empty">Chargement du carnet…</p>';
   S.posts = []; S.wants = {};
   await reloadTribe();
@@ -175,32 +175,31 @@ function subscribeRT(){
     .subscribe();
 }
 /* ---------- fil de toutes mes tribus, avec une couleur par tribu ---------- */
-S.scope = store.get('tablee_scope', 'all');
-const multi = () => S.mode === 'sb' && S.tribes.length > 1 && S.scope === 'all';
-const scopeIds = () => multi() ? S.tribes.map(t => t.id) : (S.tribe ? [S.tribe.id] : []);
+const multi = () => S.mode === 'sb' && S.tribes.length > 1;
+const scopeIds = () => S.mode === 'sb' && S.tribes.length ? S.tribes.map(t => t.id) : (S.tribe ? [S.tribe.id] : []);
 const TCOL = ['#c4532d', '#5f7a2e', '#2f6f8f', '#8a4f9e', '#c98512', '#7a2e2e', '#2f7a68', '#b0507a'];
 const tribeColor = id => { const i = S.tribes.findIndex(t => t.id === id); return TCOL[(i < 0 ? 0 : i) % TCOL.length]; };
 const tribeName = id => (S.tribes.find(t => t.id === id) || {}).name || '';
 const tBadge = id => `<span class="tb" style="--tc:${tribeColor(id)}">${esc(tribeName(id))}</span>`;
+// Filtre par tribu (fil et carnet) : « Toutes » ou une seule tribu.
+S.tf = store.get('tablee_tf', null);
+const tfOK = () => S.tf && S.tribes.some(t => t.id === S.tf) ? S.tf : null;
 function renderScope(){
-  const bar = $('#scopeBar'); if (!bar) return;
-  if (S.mode !== 'sb' || S.tribes.length < 2 || !S.tribe){ bar.style.display = 'none'; return; }
-  bar.style.display = '';
-  bar.innerHTML = `<button type="button" data-scope="all" aria-pressed="${S.scope === 'all'}">Toutes mes tribus</button><button type="button" data-scope="one" aria-pressed="${S.scope !== 'all'}">${esc(S.tribe.name)}</button>`
-    + (S.scope === 'all' ? `<div class="tleg">${S.tribes.map(t => tBadge(t.id)).join('')}</div>` : '');
+  const html = !multi() ? '' : `<button type="button" class="tfc${tfOK() ? '' : ' on'}" data-tf="">Toutes</button>` + S.tribes.map(t => `<button type="button" class="tfc${tfOK() === t.id ? ' on' : ''}" data-tf="${t.id}" style="--tc:${tribeColor(t.id)}"><i></i>${esc(t.name)}</button>`).join('');
+  $$('.scope').forEach(b => { b.style.display = html ? '' : 'none'; b.innerHTML = html; });
 }
-document.addEventListener('click', e => { const b = e.target.closest('[data-scope]'); if (!b || b.dataset.scope === S.scope) return;
-  S.scope = b.dataset.scope; store.set('tablee_scope', S.scope); renderScope(); $('#feed').innerHTML = '<p class="empty">Chargement…</p>'; reloadTribe().then(subscribeRT); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (!b) return;
+  S.tf = b.dataset.tf || null; store.set('tablee_tf', S.tf); renderScope(); render(); });
 // Un même post copié dans plusieurs tribus n'apparaît qu'une fois, avec les pastilles de ses tribus.
 function viewGroups(){
-  const gs = groups(); if (!multi()) return gs;
+  let gs = groups(); if (!multi()) return gs;
   const by = {};
   gs.forEach(g => { const k = g.orig.author + '|' + fold(g.orig.name || ''); (by[k] = by[k] || []).push(g); });
   return Object.values(by).map(L => {
     const best = L.slice().sort((a, b) => (b.re - a.re) || (b.last - a.last))[0];
     const tribes = [best.orig.tribeId, ...L.map(g => g.orig.tribeId)].filter((x, i, a) => x && a.indexOf(x) === i);
     return {...best, tribes, last:Math.max(...L.map(g => g.last))};
-  });
+  }).filter(g => !tfOK() || g.tribes.includes(tfOK()));
 }
 const fromRow = r => ({id:r.id, tribeId:r.tribe_id, kind:r.kind, name:r.name, desc:r.descr || '', source:r.source || '', photoPaths:r.photos || [], photos:(r.photos || []).map(p => urlOf(p)).filter(Boolean),
   portions:r.portions, minutes:r.minutes, ingredients:r.ingredients || [], steps:r.steps || [], diff:r.diff || 0, tools:r.tools || [], maker:r.maker || '', style:r.style || '', abv:r.abv,
@@ -218,7 +217,9 @@ async function reloadTribe(){
     S.sb.from('comments').select('*').in('tribe_id', ids).order('created_at').limit(4000)]);
   if (P.error){ $('#feed').innerHTML = '<p class="empty">Impossible de lire le carnet : vérifie ta connexion internet.</p>'; return; }
   (M.data || []).forEach(m => { S.names[m.user_id] = (m.profiles && m.profiles.name) || ''; S.avatars[m.user_id] = (m.profiles && m.profiles.avatar) || ''; });
-  S.members = (M.data || []).filter(m => m.tribe_id === T).map(m => ({id:m.user_id, role:m.role, joined:m.joined_at ? Date.parse(m.joined_at) : 0, name:(m.profiles && m.profiles.name) || ''}));
+  const mm = m => ({id:m.user_id, role:m.role, joined:m.joined_at ? Date.parse(m.joined_at) : 0, name:(m.profiles && m.profiles.name) || ''});
+  S.mem = {}; (M.data || []).forEach(m => { (S.mem[m.tribe_id] = S.mem[m.tribe_id] || []).push(mm(m)); });
+  S.members = S.mem[T] || [];
   await signUrls(Object.values(S.avatars), 'avatars');
   const cm = {}; (CM.data || []).forEach(c => { (cm[c.post_id] = cm[c.post_id] || []).push({author:c.author, text:c.text, at:Date.parse(c.created_at), mentions:c.mentions || []}); }); S.comments = cm;
   const w = {}; (W.data || []).forEach(x => { (w[x.user_id] = w[x.user_id] || []).push(x.post_id); }); S.wants = w;
@@ -382,11 +383,11 @@ async function runImport(){
   } catch(e){ console.error(e); msg(`Import interrompu après ${done} post(s) : ${(e && e.message) || e}. Relance-le : ce qui est déjà importé ne sera pas dupliqué.`); }
   finally { $('#impGo').disabled = false; }
 }
-function membersHtml(){
-  const L = S.members.slice().sort((a, b) => (a.id === S.me ? -1 : b.id === S.me ? 1 : 0) || (a.role === 'admin' ? -1 : b.role === 'admin' ? 1 : 0) || (a.joined - b.joined));
+function membersHtml(list, tid){
+  const L = (list || S.members).slice().sort((a, b) => (a.id === S.me ? -1 : b.id === S.me ? 1 : 0) || (a.role === 'admin' ? -1 : b.role === 'admin' ? 1 : 0) || (a.joined - b.joined));
   const MOIS = ['janv.', 'févr.', 'mars', 'avril', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
   return `<div class="mbrs">${L.map(m => {
-    const P = S.posts.filter(p => p.author === m.id), rec = P.filter(p => !p.remakeOf).length, re = P.length - rec, d = m.joined ? new Date(m.joined) : null;
+    const P = S.posts.filter(p => p.author === m.id && (!tid || p.tribeId === tid)), rec = P.filter(p => !p.remakeOf).length, re = P.length - rec, d = m.joined ? new Date(m.joined) : null;
     const bits = [rec ? `${rec} recette${rec > 1 ? 's' : ''}` : '', re ? `${re} refaite${re > 1 ? 's' : ''}` : '', d ? `depuis ${MOIS[d.getMonth()]} ${d.getFullYear()}` : ''].filter(Boolean);
     return `<div class="mbr">${avatar(m.id, 'av lg')}<div><b>${esc(m.name || 'Sans surnom')}</b>${m.id === S.me ? ' <span class="hint">(toi)</span>' : ''}${m.role === 'admin' ? ' <span class="adm">a créé la tribu</span>' : ''}<br><span class="hint">${bits.join(' · ') || 'pas encore de post'}</span></div></div>`; }).join('')}</div>`;
 }
@@ -444,6 +445,13 @@ async function saveProfile(){
   finally { const b = $('#profSave'); if (b) b.disabled = false; }
 }
 
+function drawPub(){
+  $('#alsoList').innerHTML = S.tribes.map(t => `<button type="button" class="chip" data-pub="${t.id}" aria-pressed="${C.pub.includes(t.id)}">${C.pub.includes(t.id) ? '✓ ' : ''}<i class="tdot" style="background:${tribeColor(t.id)}"></i>${esc(t.name)}</button>`).join('');
+  $('#alsoHint').textContent = C.pub.length > 1 ? `Publié dans ${C.pub.length} tribus : chacune reçoit sa propre copie, avec ses refaits, envies et commentaires.` : 'Touche d’autres tribus pour y publier aussi ce post.';
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-pub]'); if (!b || !C.pub) return; const id = b.dataset.pub;
+  if (C.pub.includes(id)){ if (C.pub.length === 1){ toast('Choisis au moins une tribu.'); return; } C.pub = C.pub.filter(x => x !== id); } else C.pub = [...C.pub, id];
+  drawPub(); });
 function drawAlso(others){
   $('#alsoList').innerHTML = others.map(t => C.alreadyIn.includes(t.id)
     ? `<button type="button" class="chip" disabled aria-disabled="true" style="opacity:.6">✓ ${esc(t.name)} (déjà)</button>`
@@ -453,16 +461,17 @@ function renderInvite(){
   renderImport(); renderProfile(); renderPush();
   const box = $('#howto'); if (!box) return;
   if (S.mode !== 'sb' || !S.tribe){ box.innerHTML = `<h2>Mode démo</h2><p class="hint">Ce carnet de démonstration reste dans ce navigateur. Pour partager avec ta tribu, l’application doit être reliée à Supabase (voir le guide d’installation).</p>`; return; }
-  const link = inviteLink(S.tribe.invite_code), admin = S.tribe.role === 'admin';
-  box.innerHTML = `<h2>Ta tribu : ${esc(S.tribe.name)}</h2>
-    <div class="lbl">${S.members.length} membre${S.members.length > 1 ? 's' : ''}</div>
-    ${membersHtml()}
-    <div class="lbl" style="margin-top:6px">Inviter quelqu’un</div>
-    <p class="hint">Envoie ce lien à tes proches (famille, amis). Ils créent leur compte en 30 secondes et rejoignent le carnet.</p>
-    <input class="search" id="invLink" readonly value="${esc(link)}" aria-label="Lien d’invitation">
-    <div class="bar"><button class="btn pri" id="invShare" style="flex:1">Partager le lien</button><button class="btn" id="invCopy">Copier</button></div>
-    <div class="bar">${admin ? '<button class="btn" id="invReset" style="flex:1">Nouveau lien</button>' : ''}<button class="btn" id="tSwitch" style="flex:1">Changer de tribu</button><button class="btn ghost" id="logout" style="flex:1">Me déconnecter</button></div>
-    ${admin ? '<p class="hint">« Nouveau lien » désactive l’ancien, si tu l’as envoyé à la mauvaise personne.</p>' : ''}`;
+  if (S.openTribe === undefined) S.openTribe = S.tribes.length === 1 ? S.tribes[0].id : null;
+  box.innerHTML = `<h2>Mes tribus</h2><p class="hint">Touche une tribu pour voir ses membres et inviter des proches.</p>
+    <div class="trs">${S.tribes.map(t => { const L = (S.mem && S.mem[t.id]) || [], open = S.openTribe === t.id, admin = t.role === 'admin';
+      return `<div class="trb${open ? ' on' : ''}" data-tid="${t.id}" style="--tc:${tribeColor(t.id)}">
+        <button type="button" class="trh" data-topen="${t.id}" aria-expanded="${open}"><i></i><b>${esc(t.name)}</b><span>${L.length} membre${L.length > 1 ? 's' : ''}</span><span class="chev">${open ? '▴' : '▾'}</span></button>
+        ${open ? `<div class="trc">${membersHtml(L, t.id)}
+          <div class="lbl" style="margin-top:8px">Inviter quelqu’un dans « ${esc(t.name)} »</div>
+          <input class="search invLink" id="invLink" readonly value="${esc(inviteLink(t.invite_code))}" aria-label="Lien d’invitation">
+          <div class="bar"><button class="btn pri invShare" style="flex:1">Partager le lien</button><button class="btn invCopy">Copier</button>${admin ? '<button class="btn invReset">Nouveau lien</button>' : ''}</div>
+          ${admin ? '<p class="hint">« Nouveau lien » désactive l’ancien, si tu l’as envoyé à la mauvaise personne.</p>' : ''}</div>` : ''}</div>`; }).join('')}</div>
+    <div class="bar"><button class="btn" id="tSwitch" style="flex:1">Créer ou rejoindre une tribu</button><button class="btn ghost" id="logout">Me déconnecter</button></div>`;
 }
 
 /* ================= agrégats par recette ================= */
@@ -594,11 +603,11 @@ document.addEventListener('change', e => { if (e.target.id === 'cIng' && ING_BEF
 const TOUR = [
   {v:'fil', ico:'🍲', t:'Bienvenue sur Tablée !', h:`Marre des livres de recettes qu’on n’ouvre qu’une fois ? Tablée, c’est le <b>carnet de cuisine de tes proches</b> : chacun partage ce qu’il cuisine vraiment, avec photo et recette.
     <br><br>On se retrouve en <b>tribus</b> : la famille, la bande de potes, les collègues, le club de ski… Tu peux être dans plusieurs tribus. Chaque tribu ne voit que ses recettes, et tu choisis où publier chaque plat.`},
-  {v:'fil', sel:'nav [data-v="fil"]', ico:'📰', t:'Le fil', h:`Les nouveautés de <b>toutes tes tribus</b>, avec une couleur par tribu. Glisse les photos pour voir les versions de chacun, touche <b>« Je l’ai refait »</b> quand tu as cuisiné une recette, ♡ pour la garder en envie, et commente. Avec <b>@</b>, tu cites quelqu’un.`},
+  {v:'fil', sel:'nav [data-v="fil"]', ico:'📰', t:'Le fil', h:`Les nouveautés de <b>toutes tes tribus</b>, avec une couleur par tribu (touche une tribu en haut pour ne voir qu’elle). Glisse les photos pour voir les versions de chacun, touche <b>« Je l’ai refait »</b> quand tu as cuisiné une recette, ♡ pour la garder en envie, et commente. Avec <b>@</b>, tu cites quelqu’un.`},
   {v:'carnet', sel:'nav [data-v="carnet"]', ico:'📖', t:'Le carnet', h:`Toutes les recettes, rangées. Trie par <b>les plus refaites</b> (les vraies pépites de la tribu), les plus faciles ou les plus rapides. Filtres <b>« Mes envies »</b> et <b>« Faisable chez moi »</b> selon tes ustensiles.`},
   {v:'fil', sel:'#navPlus', ico:'📸', t:'Publier', h:`Le bouton <b>+</b> : un plat, un cocktail ou une trouvaille (bière, vin, fromage…). Prends une photo, écris le nom si tu veux, et <b>l’IA pré-remplit la recette</b> : tu n’as plus qu’à corriger. Tu peux publier dans plusieurs tribus à la fois.`},
   {v:'courses', sel:'nav [data-v="courses"]', ico:'🛒', t:'Les courses', h:`Depuis une recette, ajoute ses ingrédients <b>en un geste</b> à ta liste. En magasin, coche au fur et à mesure. Ta liste est privée.`},
-  {v:'moi', sel:'nav [data-v="moi"]', ico:'🙂', t:'Moi', h:`Ta <b>photo et ton surnom</b>, les <b>notifications</b> (tribu par tribu), tes ustensiles dans <b>« Ma cuisine »</b>, et le <b>lien pour inviter</b> tes proches dans ta tribu. Tu pourras revoir cette présentation ici.`},
+  {v:'moi', sel:'nav [data-v="moi"]', ico:'🙂', t:'Moi', h:`Ta <b>photo et ton surnom</b>, les <b>notifications</b> (tribu par tribu), tes ustensiles dans <b>« Ma cuisine »</b>, et <b>tes tribus</b> : leurs membres et le lien pour y inviter tes proches. Tu pourras revoir cette présentation ici.`},
 ];
 let TI = 0;
 const tourKey = () => 'tablee_tour_' + (S.me || 'x');
@@ -640,20 +649,24 @@ document.addEventListener('keydown', e => { if (!document.body.classList.contain
 window.addEventListener('resize', () => { if (document.body.classList.contains('touring')) paintTour(); });
 
 /* ---------- @mentions dans les commentaires ---------- */
-const mentionables = () => S.members.filter(m => m.id !== S.me && m.name);
+const MEN_POST = input => { const f = input && input.closest && input.closest('[data-cmf]'); return f ? f.dataset.cmf : curDetail; };
+function mentionables(input){
+  const p = S.posts.find(x => x.id === MEN_POST(input)), L = p && S.mem && S.mem[p.tribeId] ? S.mem[p.tribeId] : Object.values(S.mem || {}).flat().concat(S.members);
+  const seen = new Set(); return L.filter(m => m.id !== S.me && m.name && !seen.has(m.id) && seen.add(m.id));
+}
 function cmText(t){
   let h = esc(t);
-  mentionables().map(m => m.name).sort((a, b) => b.length - a.length).forEach(n => { h = h.split('@' + esc(n)).join(`<b class="men">@${esc(n)}</b>`); });
+  [...new Map(Object.values(S.mem || {}).flat().concat(S.members).map(m => [m.id, m])).values()].filter(m => m.id !== S.me && m.name).map(m => m.name).sort((a, b) => b.length - a.length).forEach(n => { h = h.split('@' + esc(n)).join(`<b class="men">@${esc(n)}</b>`); });
   return h;
 }
-function takeMentions(input, t){ return mentionables().filter(m => t.includes('@' + m.name)).map(m => m.id); }
+function takeMentions(input, t){ return mentionables(input).filter(m => t.includes('@' + m.name)).map(m => m.id); }
 let MEN = null;   // {input, start, box}
 function closeMention(){ if (MEN && MEN.box) MEN.box.remove(); MEN = null; }
 function mentionInput(input){
   const pos = input.selectionStart || input.value.length, before = input.value.slice(0, pos), m = before.match(/(^|\s)@([^@\n]{0,24})$/);
   if (!m || S.mode !== 'sb'){ closeMention(); return; }
   const q = m[2].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), norm = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const L = mentionables().filter(x => norm(x.name).split(/\s+/).some(w => w.startsWith(q)) || norm(x.name).startsWith(q)).slice(0, 5);
+  const L = mentionables(input).filter(x => norm(x.name).split(/\s+/).some(w => w.startsWith(q)) || norm(x.name).startsWith(q)).slice(0, 5);
   if (!L.length){ closeMention(); return; }
   if (!MEN || MEN.input !== input){ closeMention(); const box = document.createElement('div'); box.className = 'menbox'; input.closest('form').prepend(box); MEN = {input, box}; }
   MEN.start = pos - m[2].length - 1;
@@ -901,7 +914,7 @@ function drawTools(){
 function sauceUI(){ const on = $('#cSauceOn').checked; $('#fTwist').style.display = on ? '' : 'none'; }
 function openCompose(remakeRoot, editId, variantId){
   if (S.mode === 'sb' && !S.tribe){ showGate('tribe'); return; }
-  Object.assign(C, {alsoTribes:[], alreadyIn:[], photos:[], blobs:[], paths:[], kind:'plat', gout:0, diff:0, remake:null, edit:null, variant:null, tools:[]});
+  Object.assign(C, {alsoTribes:[], alreadyIn:[], pub:null, photos:[], blobs:[], paths:[], kind:'plat', gout:0, diff:0, remake:null, edit:null, variant:null, tools:[]});
   $('#cSauceOn').checked = false; $('#cTwist').value = '';
   ['#cName','#cDesc','#cSrc','#cPort','#cMin','#cIng','#cSteps','#pMaker','#pStyle','#pAbv','#pWhere'].forEach(s => $(s).value = ''); $('#labMsg').textContent = 'Prends la bouteille ou l’étiquette en photo : l’IA remplit le nom, le producteur, le style et le degré.';
   $('#cErr').textContent = ''; $('#aiMsg').textContent = ''; $('#cRemake').style.display = 'none';
@@ -926,6 +939,11 @@ function openCompose(remakeRoot, editId, variantId){
   const lockKind = C.remake || (C.edit && S.posts.some(x => x.rootId === C.edit.id && x.id !== C.edit.id));
   $('#aiBox').style.display = C.remake ? 'none' : ''; $('#prodBox').style.display = C.remake ? 'none' : ''; $('#cKind').style.display = lockKind ? 'none' : '';
   const home = (C.edit && C.edit.tribeId) || (S.tribe && S.tribe.id);
+  if (S.mode === 'sb' && !C.edit && !C.remake && S.tribes.length > 1){   // nouveau post : on choisit ses tribus
+    if (!C.pub){ const last = (store.get('tablee_pub', []) || []).filter(id => S.tribes.some(t => t.id === id)); C.pub = tfOK() ? [tfOK()] : last.length ? last : [home]; }
+    $('#alsoBox').style.display = ''; $('#alsoBox .lbl').textContent = 'Publier dans';
+    drawPub();
+  } else {
   const others = S.mode === 'sb' && !C.remake ? S.tribes.filter(t => t.id !== home) : [];
   C.alsoTribes = (C.alsoTribes || []).filter(id => others.some(t => t.id === id));
   $('#alsoBox').style.display = others.length ? '' : 'none';
@@ -937,6 +955,7 @@ function openCompose(remakeRoot, editId, variantId){
     const ed = C.edit;
     S.sb.from('posts').select('tribe_id').eq('author', S.me).eq('name', ed.name).is('remake_of', null).in('tribe_id', others.map(t => t.id))
       .then(r => { if (C.edit !== ed) return; C.alreadyIn = [...new Set((r.data || []).map(x => x.tribe_id))]; C.alsoTribes = C.alsoTribes.filter(id => !C.alreadyIn.includes(id)); drawAlso(others); });
+  }
   }
   $('#sauceBox').style.display = (C.remake && C.kind !== 'trouvaille') ? 'flex' : 'none'; sauceUI();
   applyKind();
@@ -1072,7 +1091,7 @@ async function sendPost(){
     ingredients:prod ? [] : lines('#cIng'), steps:prod ? [] : lines('#cSteps'), gout:0, diff:(prod || C.remake) ? 0 : C.diff, tools:prod ? [] : C.tools.slice(),
     maker:prod ? $('#pMaker').value.trim() : '', style:prod ? $('#pStyle').value.trim() : '', abv:prod ? (+String($('#pAbv').value).replace(',', '.') || null) : null, where:prod ? $('#pWhere').value.trim() : '', author:S.me, createdAt:C.edit ? C.edit.createdAt : Date.now(),
     remakeOf:C.edit ? (C.edit.remakeOf || null) : C.remake ? C.remake.id : null, rootId:C.edit ? (C.edit.rootId || id) : C.remake ? C.remake.id : id,
-    tribeId:(C.edit && C.edit.tribeId) || (C.remake && C.remake.tribeId) || (S.tribe && S.tribe.id)};
+    tribeId:(C.edit && C.edit.tribeId) || (C.remake && C.remake.tribeId) || (C.pub && C.pub[0]) || (S.tribe && S.tribe.id)};
   if (C.edit) p.editedAt = Date.now();
   const tw = (C.remake && !prod && $('#cSauceOn').checked) ? $('#cTwist').value.trim() : '';
   if (C.remake && !prod && $('#cSauceOn').checked && !tw){ $('#cErr').textContent = 'Dis en quelques mots ce que tu as ajouté ou changé.'; return; }
@@ -1083,7 +1102,8 @@ async function sendPost(){
   try { if (S.mode === 'sb'){ const old = (C.edit && C.edit.photoPaths) || []; p.photoPaths = await uploadPhotos(id, p.tribeId); p.photos = C.photos.slice(0, 3);
       const gone = old.filter(x => !p.photoPaths.includes(x)); if (gone.length) S.sb.storage.from('photos').remove(gone); }
     await savePost(p);
-    const also = (S.mode === 'sb' && !C.remake && !(wasEdit && p.remakeOf)) ? (C.alsoTribes || []).filter(t => !C.alreadyIn.includes(t)) : [];
+    const also = (S.mode === 'sb' && !C.remake && !(wasEdit && p.remakeOf)) ? (C.pub && !wasEdit ? C.pub.slice(1) : (C.alsoTribes || []).filter(t => !C.alreadyIn.includes(t))) : [];
+    if (C.pub && !wasEdit) store.set('tablee_pub', C.pub);
     let copied = 0; const newIds = wasEdit ? [] : [p.id]; for (const t of also){ try { newIds.push(await copyToTribe(p, t)); copied++; } catch(err){} }
     if (newIds.length) notifyTribe(newIds);
     if (also.length && copied < also.length) toast('Publié ici, mais la copie dans une autre tribu a échoué : réessaie depuis cette tribu.');
@@ -1195,9 +1215,11 @@ document.addEventListener('click', async e => {
   const al = e.target.closest('[data-also]'); if (al){ const id = al.dataset.also; C.alsoTribes = C.alsoTribes.includes(id) ? C.alsoTribes.filter(x => x !== id) : [...C.alsoTribes, id]; al.setAttribute('aria-pressed', C.alsoTribes.includes(id)); al.textContent = (C.alsoTribes.includes(id) ? '✓ ' : '') + (S.tribes.find(t => t.id === id) || {}).name; return; }
   const w = e.target.closest('[data-want]'); if (w){ toggleWant(w.dataset.want); return; }
   const tb = e.target.closest('[data-tribe]'); if (tb){ const t = S.tribes.find(x => x.id === tb.dataset.tribe); if (t){ await enterTribe(t); show('fil'); } return; }
-  if (e.target.closest('#invShare')){ const link = inviteLink(S.tribe.invite_code), text = `Rejoins notre carnet de recettes « ${S.tribe.name} » sur Tablée :`; if (navigator.share){ try { await navigator.share({title:'Tablée', text, url:link}); } catch(err){} } else { try { await navigator.clipboard.writeText(text + ' ' + link); toast('Lien copié : colle-le dans un message.'); } catch(err){ $('#invLink').select(); } } return; }
-  if (e.target.closest('#invCopy')){ try { await navigator.clipboard.writeText(inviteLink(S.tribe.invite_code)); toast('Lien copié.'); } catch(err){ $('#invLink').select(); toast('Sélectionne le lien et copie-le.'); } return; }
-  if (e.target.closest('#invReset')){ const r = await S.sb.rpc('reset_invite', {t:S.tribe.id}); if (!r.error){ S.tribe.invite_code = r.data; renderInvite(); toast('Nouveau lien créé : l’ancien ne marche plus.'); } return; }
+  const tbx = e.target.closest('[data-tid]'), T0 = tbx ? S.tribes.find(t => t.id === tbx.dataset.tid) : S.tribe;
+  if (e.target.closest('[data-topen]')){ const id = e.target.closest('[data-topen]').dataset.topen; S.openTribe = S.openTribe === id ? null : id; renderInvite(); return; }
+  if (e.target.closest('.invShare')){ const link = inviteLink(T0.invite_code), text = `Rejoins notre carnet de recettes « ${T0.name} » sur Tablée :`; if (navigator.share){ try { await navigator.share({title:'Tablée', text, url:link}); } catch(err){} } else { try { await navigator.clipboard.writeText(text + ' ' + link); toast('Lien copié : colle-le dans un message.'); } catch(err){ tbx.querySelector('.invLink').select(); } } return; }
+  if (e.target.closest('.invCopy')){ try { await navigator.clipboard.writeText(inviteLink(T0.invite_code)); toast('Lien copié.'); } catch(err){ tbx.querySelector('.invLink').select(); toast('Sélectionne le lien et copie-le.'); } return; }
+  if (e.target.closest('.invReset')){ const r = await S.sb.rpc('reset_invite', {t:T0.id}); if (!r.error){ T0.invite_code = r.data; if (S.tribe && S.tribe.id === T0.id) S.tribe.invite_code = r.data; renderInvite(); toast('Nouveau lien créé : l’ancien ne marche plus.'); } return; }
   if (e.target.closest('#tSwitch')){ showGate('tribe'); return; }
   if (e.target.closest('#logout')){ signOut(); return; }
   const tl = e.target.closest('[data-tool]'); if (tl){ const id = tl.dataset.tool; C.tools = C.tools.includes(id) ? C.tools.filter(x => x !== id) : [...C.tools, id]; tl.setAttribute('aria-pressed', C.tools.includes(id)); return; }

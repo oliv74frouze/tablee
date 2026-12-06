@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" data-build="17">
+<html lang="fr" data-build="18">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -86,10 +86,16 @@ main{padding:14px 16px 0;display:flex;flex-direction:column;gap:14px}
 #tour .tdots{display:flex;gap:6px;justify-content:center;margin:16px 0 12px}#tour .tdots i{width:7px;height:7px;border-radius:50%;background:var(--line)}#tour .tdots i.on{background:var(--accent);width:20px;border-radius:99px}
 #tour .tbar{display:flex;gap:8px}#tour .tbar #tNext{flex:1}#tour .tbar #tPrev{width:48px}
 body.touring{overflow:hidden}
-.scope{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.scope button{flex:1;min-height:38px;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:12px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
-.scope button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-.tleg{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px}
+.scope{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px;scrollbar-width:none}.scope::-webkit-scrollbar{display:none}
+.tfc{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.tfc i{width:9px;height:9px;border-radius:50%;background:var(--tc)}
+.tfc.on{background:var(--tc,var(--ink));border-color:var(--tc,var(--ink));color:#fff}.tfc.on i{background:#fff}
+.tdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.trs{display:flex;flex-direction:column;gap:8px}
+.trb{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.trh{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border:0;background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+.trh i{width:12px;height:12px;border-radius:50%;background:var(--tc);flex:none}.trh b{flex:1}.trh span{color:var(--muted);font-size:13px}
+.trb.on{border-color:var(--tc)}.trc{padding:4px 14px 14px;display:flex;flex-direction:column;gap:8px}
 .post.s1{box-shadow:0 10px 0 -5px var(--card),0 10px 0 -4px color-mix(in srgb,var(--ink) 22%,transparent),var(--shadow);margin-bottom:10px}
 .post.s2{box-shadow:0 10px 0 -5px var(--card),0 10px 0 -4px color-mix(in srgb,var(--ink) 22%,transparent),0 20px 0 -10px var(--card),0 20px 0 -9px color-mix(in srgb,var(--ink) 14%,transparent),var(--shadow);margin-bottom:20px}
 .made{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
@@ -319,9 +325,10 @@ button.mode{cursor:pointer;border:0;font:inherit;max-width:46vw;white-space:nowr
     <!-- CARNET -->
     <section class="view" id="v-carnet">
       <div class="note" style="gap:4px">
-        <h2>Le carnet de la tribu</h2>
+        <h2>Le carnet</h2>
         <p class="hint">Chaque recette une seule fois, avec la photo de l'original. Pas de notes entre nous : ce qui compte, c'est <b>combien de fois la tribu l'a refaite</b> (les cartes empilées) et <b>qui a envie de la faire</b> (♡). « Faisable chez moi » cache les recettes qui demandent un ustensile que tu n'as pas (à régler dans Moi).</p>
       </div>
+      <div class="scope" style="display:none"></div>
       <input class="search" id="q" type="search" placeholder="Chercher un plat, un ingrédient…" aria-label="Chercher dans le carnet">
       <div class="bar">
         <div class="chips" id="bookChips" style="flex:1 1 250px">
@@ -490,6 +497,6 @@ button.mode{cursor:pointer;border:0;font:inherit;max-width:46vw;white-space:nowr
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="app.js?b=17"></script>
+<script src="app.js?b=18"></script>
 </body>
 </html>
