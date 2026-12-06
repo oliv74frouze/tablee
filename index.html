@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" data-build="16">
+<html lang="fr" data-build="17">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -74,6 +74,18 @@ main{padding:14px 16px 0;display:flex;flex-direction:column;gap:14px}
 .tb::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--tc)}
 .tbs{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .tdots{display:inline-flex;gap:3px;margin:0 0 0 6px;vertical-align:1px}.tdots i{width:8px;height:8px;border-radius:50%;display:inline-block}
+#tour{display:none;position:fixed;inset:0;z-index:1000}#tour.on{display:block}
+#tour .tdim{position:absolute;inset:0;background:rgba(20,12,8,.62)}
+#tour .tring{position:absolute;border-radius:50%;box-shadow:0 0 0 4px var(--accent),0 0 0 9999px rgba(20,12,8,.62);transition:all .3s ease;pointer-events:none}
+#tour .tarr{position:absolute;color:#fff;font-size:18px;animation:tbounce 1s ease-in-out infinite;pointer-events:none}
+@keyframes tbounce{50%{transform:translateY(-6px)}}
+#tour .tcard{position:absolute;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 118px);max-width:460px;margin:0 auto;background:var(--card);color:var(--ink);border-radius:22px;padding:20px 20px 16px;max-height:calc(100vh - 170px);overflow:auto;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+#tour .tico{font-size:40px;line-height:1;margin-bottom:6px}#tour .tico img{width:56px;height:56px;border-radius:14px}
+#tour .tstep{font-size:12px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.04em}
+#tour h2{margin:4px 0 8px;font-size:22px}#tour p{margin:0;color:var(--muted);line-height:1.5;font-size:15px}#tour p b{color:var(--ink)}
+#tour .tdots{display:flex;gap:6px;justify-content:center;margin:16px 0 12px}#tour .tdots i{width:7px;height:7px;border-radius:50%;background:var(--line)}#tour .tdots i.on{background:var(--accent);width:20px;border-radius:99px}
+#tour .tbar{display:flex;gap:8px}#tour .tbar #tNext{flex:1}#tour .tbar #tPrev{width:48px}
+body.touring{overflow:hidden}
 .scope{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .scope button{flex:1;min-height:38px;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:12px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
 .scope button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
@@ -368,6 +380,7 @@ button.mode{cursor:pointer;border:0;font:inherit;max-width:46vw;white-space:nowr
         <button class="btn pri wide" id="impGo">Importer</button>
         <p class="hint" id="impMsg"></p></div>
       <div class="note"><h2>Mes recettes</h2><div id="myPosts" style="display:flex;flex-direction:column;gap:10px"></div></div>
+          <button type="button" class="btn ghost" id="tourAgain" style="width:100%;margin-top:6px">Revoir la présentation de l’appli</button>
     </section>
   </main>
 </div>
@@ -477,6 +490,6 @@ button.mode{cursor:pointer;border:0;font:inherit;max-width:46vw;white-space:nowr
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="app.js?b=16"></script>
+<script src="app.js?b=17"></script>
 </body>
 </html>

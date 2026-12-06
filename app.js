@@ -1,5 +1,5 @@
 // Version de l'appli : si la page (index.html) est plus ancienne que ce script, on recharge une fois.
-const BUILD = '16';
+const BUILD = '17';
 if (document.documentElement.dataset.build !== BUILD){ try { if (sessionStorage.getItem('tablee_rl') !== BUILD){ sessionStorage.setItem('tablee_rl', BUILD); location.reload(); } } catch(e){} }
 'use strict';
 /* ================= utilitaires ================= */
@@ -161,6 +161,7 @@ async function enterTribe(t){
   S.posts = []; S.wants = {};
   await reloadTribe();
   subscribeRT();
+  maybeTour();
 }
 // Temps réel sur la tribu ouverte, ou sur toutes mes tribus quand le fil les montre toutes.
 function subscribeRT(){
@@ -588,6 +589,55 @@ function syncQuantities(before, after){
 let ING_BEFORE = '';
 document.addEventListener('focusin', e => { if (e.target.id === 'cIng') ING_BEFORE = e.target.value; });
 document.addEventListener('change', e => { if (e.target.id === 'cIng' && ING_BEFORE && ING_BEFORE !== e.target.value){ syncQuantities(ING_BEFORE, e.target.value); ING_BEFORE = e.target.value; } });
+
+/* ---------- présentation en 6 étapes à la première connexion ---------- */
+const TOUR = [
+  {v:'fil', ico:'🍲', t:'Bienvenue sur Tablée !', h:`Marre des livres de recettes qu’on n’ouvre qu’une fois ? Tablée, c’est le <b>carnet de cuisine de tes proches</b> : chacun partage ce qu’il cuisine vraiment, avec photo et recette.
+    <br><br>On se retrouve en <b>tribus</b> : la famille, la bande de potes, les collègues, le club de ski… Tu peux être dans plusieurs tribus. Chaque tribu ne voit que ses recettes, et tu choisis où publier chaque plat.`},
+  {v:'fil', sel:'nav [data-v="fil"]', ico:'📰', t:'Le fil', h:`Les nouveautés de <b>toutes tes tribus</b>, avec une couleur par tribu. Glisse les photos pour voir les versions de chacun, touche <b>« Je l’ai refait »</b> quand tu as cuisiné une recette, ♡ pour la garder en envie, et commente. Avec <b>@</b>, tu cites quelqu’un.`},
+  {v:'carnet', sel:'nav [data-v="carnet"]', ico:'📖', t:'Le carnet', h:`Toutes les recettes, rangées. Trie par <b>les plus refaites</b> (les vraies pépites de la tribu), les plus faciles ou les plus rapides. Filtres <b>« Mes envies »</b> et <b>« Faisable chez moi »</b> selon tes ustensiles.`},
+  {v:'fil', sel:'#navPlus', ico:'📸', t:'Publier', h:`Le bouton <b>+</b> : un plat, un cocktail ou une trouvaille (bière, vin, fromage…). Prends une photo, écris le nom si tu veux, et <b>l’IA pré-remplit la recette</b> : tu n’as plus qu’à corriger. Tu peux publier dans plusieurs tribus à la fois.`},
+  {v:'courses', sel:'nav [data-v="courses"]', ico:'🛒', t:'Les courses', h:`Depuis une recette, ajoute ses ingrédients <b>en un geste</b> à ta liste. En magasin, coche au fur et à mesure. Ta liste est privée.`},
+  {v:'moi', sel:'nav [data-v="moi"]', ico:'🙂', t:'Moi', h:`Ta <b>photo et ton surnom</b>, les <b>notifications</b> (tribu par tribu), tes ustensiles dans <b>« Ma cuisine »</b>, et le <b>lien pour inviter</b> tes proches dans ta tribu. Tu pourras revoir cette présentation ici.`},
+];
+let TI = 0;
+const tourKey = () => 'tablee_tour_' + (S.me || 'x');
+function maybeTour(){ if (S.mode === 'sb' && S.me && !store.get(tourKey(), false)) setTimeout(() => openTour(), 600); }
+function openTour(){
+  let el = $('#tour');
+  if (!el){ el = document.createElement('div'); el.id = 'tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Présentation de Tablée');
+    el.innerHTML = '<div class="tdim"></div><div class="tring"></div><div class="tarr">▼</div><div class="tcard"><div class="tbody"></div><div class="tdots"></div><div class="tbar"><button type="button" class="btn ghost" id="tSkip">Passer</button><button type="button" class="btn" id="tPrev">‹</button><button type="button" class="btn pri" id="tNext">Suivant</button></div></div>';
+    document.body.appendChild(el);
+    let x0 = null; const c = el.querySelector('.tcard');
+    c.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, {passive:true});
+    c.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) tourGo(TI + (dx < 0 ? 1 : -1)); });
+  }
+  TI = 0; el.classList.add('on'); document.body.classList.add('touring'); paintTour();
+}
+function tourGo(i){ if (i < 0) return; if (i >= TOUR.length){ closeTour(); return; } TI = i; paintTour(); }
+function closeTour(){ store.set(tourKey(), true); const el = $('#tour'); if (el) el.classList.remove('on'); document.body.classList.remove('touring'); show('fil'); }
+function paintTour(){
+  const el = $('#tour'), st = TOUR[TI];
+  if (st.v) show(st.v);
+  el.querySelector('.tbody').innerHTML = `<div class="tico">${TI === 0 ? '<img src="icons/icon.svg" alt="">' : st.ico}</div><div class="tstep">${TI === 0 ? 'Présentation' : `Onglet ${TI} sur 5`}</div><h2>${st.t}</h2><p>${st.h}</p>`;
+  el.querySelector('.tdots').innerHTML = TOUR.map((_, i) => `<i class="${i === TI ? 'on' : ''}"></i>`).join('');
+  $('#tPrev').style.visibility = TI ? '' : 'hidden';
+  $('#tNext').textContent = TI === TOUR.length - 1 ? 'C’est parti !' : 'Suivant';
+  const ring = el.querySelector('.tring'), arr = el.querySelector('.tarr'), dim = el.querySelector('.tdim'), tgt = st.sel && $(st.sel);
+  if (tgt){ const r = tgt.getBoundingClientRect(), pad = 6, sz = Math.max(r.width, r.height) + pad * 2;
+    Object.assign(ring.style, {display:'block', left:(r.left + r.width / 2 - sz / 2) + 'px', top:(r.top + r.height / 2 - sz / 2) + 'px', width:sz + 'px', height:sz + 'px'});
+    Object.assign(arr.style, {display:'block', left:(r.left + r.width / 2 - 9) + 'px', top:(r.top - 30) + 'px'}); dim.style.display = 'none';
+  } else { ring.style.display = arr.style.display = 'none'; dim.style.display = 'block'; }
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#tNext')) tourGo(TI + 1);
+  else if (e.target.closest('#tPrev')) tourGo(TI - 1);
+  else if (e.target.closest('#tSkip')) closeTour();
+  else if (e.target.closest('#tourAgain')) openTour();
+});
+document.addEventListener('keydown', e => { if (!document.body.classList.contains('touring')) return;
+  if (e.key === 'ArrowRight') tourGo(TI + 1); else if (e.key === 'ArrowLeft') tourGo(TI - 1); else if (e.key === 'Escape') closeTour(); });
+window.addEventListener('resize', () => { if (document.body.classList.contains('touring')) paintTour(); });
 
 /* ---------- @mentions dans les commentaires ---------- */
 const mentionables = () => S.members.filter(m => m.id !== S.me && m.name);
