@@ -602,7 +602,7 @@ const TOUR = [
 ];
 let TI = 0;
 const tourKey = () => 'tablee_tour_' + (S.me || 'x');
-function maybeTour(){ if (S.mode === 'sb' && S.me && !store.get(tourKey(), false)) setTimeout(() => openTour(), 600); }
+function maybeTour(){ if (!window.__noTour && S.mode === 'sb' && S.me && !store.get(tourKey(), false)) setTimeout(() => openTour(), 600); }
 function openTour(){
   let el = $('#tour');
   if (!el){ el = document.createElement('div'); el.id = 'tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Présentation de Tablée');
