@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" data-build="18">
+<html lang="fr" data-build="19">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -89,7 +89,8 @@ body.touring{overflow:hidden}
 .scope{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px;scrollbar-width:none}.scope::-webkit-scrollbar{display:none}
 .tfc{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
 .tfc i{width:9px;height:9px;border-radius:50%;background:var(--tc)}
-.tfc.on{background:var(--tc,var(--ink));border-color:var(--tc,var(--ink));color:#fff}.tfc.on i{background:#fff}
+.tfc.on{background:var(--tc);border-color:var(--tc);color:#fff}.tfc.on i{background:#fff}
+.tfc.all{--tc:var(--accent)}.tfc.all.on{color:var(--accent-ink)}
 .tdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
 .trs{display:flex;flex-direction:column;gap:8px}
 .trb{border:1px solid var(--line);border-radius:14px;overflow:hidden}
@@ -497,6 +498,6 @@ button.mode{cursor:pointer;border:0;font:inherit;max-width:46vw;white-space:nowr
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="app.js?b=18"></script>
+<script src="app.js?b=19"></script>
 </body>
 </html>

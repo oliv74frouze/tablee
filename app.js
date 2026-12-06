@@ -1,5 +1,5 @@
 // Version de l'appli : si la page (index.html) est plus ancienne que ce script, on recharge une fois.
-const BUILD = '18';
+const BUILD = '19';
 if (document.documentElement.dataset.build !== BUILD){ try { if (sessionStorage.getItem('tablee_rl') !== BUILD){ sessionStorage.setItem('tablee_rl', BUILD); location.reload(); } } catch(e){} }
 'use strict';
 /* ================= utilitaires ================= */
@@ -185,7 +185,7 @@ const tBadge = id => `<span class="tb" style="--tc:${tribeColor(id)}">${esc(trib
 S.tf = store.get('tablee_tf', null);
 const tfOK = () => S.tf && S.tribes.some(t => t.id === S.tf) ? S.tf : null;
 function renderScope(){
-  const html = !multi() ? '' : `<button type="button" class="tfc${tfOK() ? '' : ' on'}" data-tf="">Toutes</button>` + S.tribes.map(t => `<button type="button" class="tfc${tfOK() === t.id ? ' on' : ''}" data-tf="${t.id}" style="--tc:${tribeColor(t.id)}"><i></i>${esc(t.name)}</button>`).join('');
+  const html = !multi() ? '' : `<button type="button" class="tfc all${tfOK() ? '' : ' on'}" data-tf="">Toutes</button>` + S.tribes.map(t => `<button type="button" class="tfc${tfOK() === t.id ? ' on' : ''}" data-tf="${t.id}" style="--tc:${tribeColor(t.id)}"><i></i>${esc(t.name)}</button>`).join('');
   $$('.scope').forEach(b => { b.style.display = html ? '' : 'none'; b.innerHTML = html; });
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (!b) return;
@@ -1146,7 +1146,11 @@ async function toggleNotify(t){
 }
 async function refreshPush(){
   if (S.mode !== 'sb' || !pushOK()) { renderPush(); return; }
-  const sub = Notification.permission === 'granted' ? await currentSub() : null;
+  let sub = Notification.permission === 'granted' ? await currentSub() : null;
+  // Autorisation déjà donnée mais abonnement perdu (mise à jour, navigateur…) : on se réabonne sans rien demander.
+  if (!sub && Notification.permission === 'granted' && !store.get('tablee_push_off', false)){
+    try { const reg = await navigator.serviceWorker.ready, {key} = await pushFn({action:'key'}); sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64ToBytes(key)}); } catch(e){ console.warn('réabonnement impossible', e); }
+  }
   PUSH_ON = !!sub; let err = '';
   if (sub) try { await saveSub(sub); } catch(e){ err = 'Cet appareil n’a pas pu être enregistré pour les notifications : ' + ((e && e.message) || e); }   // rattache l'appareil au compte connecté
   if (sub) await loadNotify();
@@ -1173,13 +1177,13 @@ async function enablePush(){
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (!sub){ const {key} = await pushFn({action:'key'}); sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64ToBytes(key)}); }
-    await saveSub(sub); PUSH_ON = true; await loadNotify(); renderPush('C’est activé !');
+    await saveSub(sub); PUSH_ON = true; store.set('tablee_push_off', false); await loadNotify(); renderPush('C’est activé !');
   } catch(e){ console.error(e); renderPush('Activation impossible : ' + ((e && e.message) || e) + '. Vérifie que la fonction « push » est installée dans Supabase.'); }
 }
 async function disablePush(){
   const sub = await currentSub();
   if (sub){ try { await S.sb.rpc('drop_push_sub', {ep:sub.endpoint}); } catch(e){} try { await sub.unsubscribe(); } catch(e){} }
-  PUSH_ON = false; renderPush('Désactivées sur cet appareil.');
+  PUSH_ON = false; store.set('tablee_push_off', true); renderPush('Désactivées sur cet appareil.');
 }
 function notifyTribe(ids){ if (S.mode === 'sb') pushFn({action:'notify', posts:ids}).catch(e => console.warn('notification non envoyée', e)); }
 async function openFromNotif(id){
