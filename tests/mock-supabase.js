@@ -26,13 +26,16 @@
       update(p){ q.op = 'update'; q.payload = p; return api; },
       delete(){ q.op = 'delete'; return api; },
       eq(k, v){ q.filters.push([k, v]); return api; },
+      is(k, v){ q.filters.push([k, v, 'is']); return api; },
+      neq(k, v){ q.filters.push([k, v, 'neq']); return api; },
+      in(k, v){ q.filters.push([k, v, 'in']); return api; },
       order(k, o){ q.ord = [k, !o || o.ascending !== false]; return api; },
       limit(n){ q.lim = n; return api; },
       maybeSingle(){ q.single = true; return api; },
       single(){ q.single = true; return api; },
       then(res, rej){ return Promise.resolve().then(run).then(res, rej); },
     };
-    const match = r => q.filters.every(([k, v]) => r[k] === v);
+    const match = r => q.filters.every(([k, v, op]) => op === 'is' ? (r[k] ?? null) === v : op === 'neq' ? r[k] !== v : op === 'in' ? v.includes(r[k]) : r[k] === v);
     function embed(r){
       const out = {...r};
       for (const m of q.cols.matchAll(/(\w+)\(([^)]*)\)/g)){
@@ -97,6 +100,7 @@
       return {data:null, error:{message:'unknown rpc'}};
     },
     storage: { from(){ return {
+      async copy(from, to){ if (!db.files[from]) return {data:null, error:{message:'not found'}}; db.files[to] = db.files[from]; save(); return {data:{path:to}, error:null}; },
       async upload(path, blob){ const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); }); db.files[path] = url; save(); return {data:{path}, error:null}; },
       async createSignedUrls(paths){ return {data:paths.map(p => ({path:p, signedUrl:db.files[p] || null})), error:null}; },
       async remove(paths){ paths.forEach(p => delete db.files[p]); save(); return {data:null, error:null}; },

@@ -1,5 +1,5 @@
 // Version de l'appli : si la page (index.html) est plus ancienne que ce script, on recharge une fois.
-const BUILD = '14';
+const BUILD = '15';
 if (document.documentElement.dataset.build !== BUILD){ try { if (sessionStorage.getItem('tablee_rl') !== BUILD){ sessionStorage.setItem('tablee_rl', BUILD); location.reload(); } } catch(e){} }
 'use strict';
 /* ================= utilitaires ================= */
@@ -213,8 +213,13 @@ async function copyToTribe(p, tribeId){
   const id = uid(), paths = [];
   for (let i = 0; i < C.photos.length && paths.length < 3; i++){
     const path = `${tribeId}/${id}/${uid()}.jpg`;
-    const r = await S.sb.storage.from('photos').upload(path, C.blobs[i] || dataToBlob(C.photos[i]), {contentType:'image/jpeg', upsert:false});
-    if (r.error) throw {code:'upload'};
+    if (!C.blobs[i] && C.paths && C.paths[i]){   // photo déjà en ligne (modification d'un post) : on la recopie côté serveur
+      let c = await S.sb.storage.from('photos').copy(C.paths[i], path);
+      if (c.error){ const d = await S.sb.storage.from('photos').download(C.paths[i]); if (d.error) throw {code:'upload'}; c = await S.sb.storage.from('photos').upload(path, d.data, {contentType:'image/jpeg', upsert:false}); if (c.error) throw {code:'upload'}; }
+    } else {
+      const r = await S.sb.storage.from('photos').upload(path, C.blobs[i] || dataToBlob(C.photos[i]), {contentType:'image/jpeg', upsert:false});
+      if (r.error) throw {code:'upload'};
+    }
     paths.push(path);
   }
   const r = await S.sb.from('posts').insert(toRow({...p, id, rootId:id, remakeOf:null, fromTwist:null, twist:'', editedAt:null, photoPaths:paths}, tribeId));
@@ -405,6 +410,11 @@ async function saveProfile(){
   finally { const b = $('#profSave'); if (b) b.disabled = false; }
 }
 
+function drawAlso(others){
+  $('#alsoList').innerHTML = others.map(t => C.alreadyIn.includes(t.id)
+    ? `<button type="button" class="chip" disabled aria-disabled="true" style="opacity:.6">✓ ${esc(t.name)} (déjà)</button>`
+    : `<button type="button" class="chip" data-also="${t.id}" aria-pressed="${C.alsoTribes.includes(t.id)}">${C.alsoTribes.includes(t.id) ? '✓ ' : ''}${esc(t.name)}</button>`).join('');
+}
 function renderInvite(){
   renderImport(); renderProfile(); renderPush();
   const box = $('#howto'); if (!box) return;
@@ -806,7 +816,7 @@ function drawTools(){
 function sauceUI(){ const on = $('#cSauceOn').checked; $('#fTwist').style.display = on ? '' : 'none'; }
 function openCompose(remakeRoot, editId, variantId){
   if (S.mode === 'sb' && !S.tribe){ showGate('tribe'); return; }
-  Object.assign(C, {alsoTribes:[], photos:[], blobs:[], paths:[], kind:'plat', gout:0, diff:0, remake:null, edit:null, variant:null, tools:[]});
+  Object.assign(C, {alsoTribes:[], alreadyIn:[], photos:[], blobs:[], paths:[], kind:'plat', gout:0, diff:0, remake:null, edit:null, variant:null, tools:[]});
   $('#cSauceOn').checked = false; $('#cTwist').value = '';
   ['#cName','#cDesc','#cSrc','#cPort','#cMin','#cIng','#cSteps','#pMaker','#pStyle','#pAbv','#pWhere'].forEach(s => $(s).value = ''); $('#labMsg').textContent = 'Prends la bouteille ou l’étiquette en photo : l’IA remplit le nom, le producteur, le style et le degré.';
   $('#cErr').textContent = ''; $('#aiMsg').textContent = ''; $('#cRemake').style.display = 'none';
@@ -830,11 +840,18 @@ function openCompose(remakeRoot, editId, variantId){
   $('#cTitle').textContent = C.edit ? 'Modifier' : C.remake ? (C.kind === 'trouvaille' ? 'Je l’ai goûté' : 'Je l’ai refait') : 'Nouveau plat';
   const lockKind = C.remake || (C.edit && S.posts.some(x => x.rootId === C.edit.id && x.id !== C.edit.id));
   $('#aiBox').style.display = C.remake ? 'none' : ''; $('#prodBox').style.display = C.remake ? 'none' : ''; $('#cKind').style.display = lockKind ? 'none' : '';
-  const others = S.mode === 'sb' && !C.remake && !C.edit ? S.tribes.filter(t => !S.tribe || t.id !== S.tribe.id) : [];
+  const others = S.mode === 'sb' && !C.remake ? S.tribes.filter(t => !S.tribe || t.id !== S.tribe.id) : [];
   C.alsoTribes = (C.alsoTribes || []).filter(id => others.some(t => t.id === id));
   $('#alsoBox').style.display = others.length ? '' : 'none';
-  $('#alsoList').innerHTML = others.map(t => `<button type="button" class="chip" data-also="${t.id}" aria-pressed="${C.alsoTribes.includes(t.id)}">${C.alsoTribes.includes(t.id) ? '✓ ' : ''}${esc(t.name)}</button>`).join('');
-  $('#alsoHint').textContent = S.tribe ? `Toujours publié dans « ${S.tribe.name} ». Chaque tribu cochée reçoit sa propre copie, avec ses refaits, envies et commentaires.` : '';
+  $('#alsoBox .lbl').textContent = C.edit ? 'Publier aussi dans d’autres tribus' : 'Publier aussi dans';
+  drawAlso(others);
+  $('#alsoHint').textContent = !S.tribe ? '' : C.edit ? 'Coche une tribu pour y publier aussi ce post. Elle en reçoit une copie à part : ce que tu modifies ici ne s’y reportera pas.'
+    : `Toujours publié dans « ${S.tribe.name} ». Chaque tribu cochée reçoit sa propre copie, avec ses refaits, envies et commentaires.`;
+  if (C.edit && others.length){   // où ce post a-t-il déjà été publié ? (même nom, même auteur)
+    const ed = C.edit;
+    S.sb.from('posts').select('tribe_id').eq('author', S.me).eq('name', ed.name).is('remake_of', null).in('tribe_id', others.map(t => t.id))
+      .then(r => { if (C.edit !== ed) return; C.alreadyIn = [...new Set((r.data || []).map(x => x.tribe_id))]; C.alsoTribes = C.alsoTribes.filter(id => !C.alreadyIn.includes(id)); drawAlso(others); });
+  }
   $('#sauceBox').style.display = (C.remake && C.kind !== 'trouvaille') ? 'flex' : 'none'; sauceUI();
   applyKind();
   rateUI($('#rGout'), $('#rGoutL'), 'gout', GOUT); rateUI($('#rDiff'), $('#rDiffL'), 'diff', DIFF);
@@ -979,11 +996,11 @@ async function sendPost(){
   try { if (S.mode === 'sb'){ const old = (C.edit && C.edit.photoPaths) || []; p.photoPaths = await uploadPhotos(id); p.photos = C.photos.slice(0, 3);
       const gone = old.filter(x => !p.photoPaths.includes(x)); if (gone.length) S.sb.storage.from('photos').remove(gone); }
     await savePost(p);
-    const also = (S.mode === 'sb' && !C.remake && !wasEdit) ? (C.alsoTribes || []) : [];
+    const also = (S.mode === 'sb' && !C.remake && !(wasEdit && p.remakeOf)) ? (C.alsoTribes || []).filter(t => !C.alreadyIn.includes(t)) : [];
     let copied = 0; const newIds = wasEdit ? [] : [p.id]; for (const t of also){ try { newIds.push(await copyToTribe(p, t)); copied++; } catch(err){} }
     if (newIds.length) notifyTribe(newIds);
     if (also.length && copied < also.length) toast('Publié ici, mais la copie dans une autre tribu a échoué : réessaie depuis cette tribu.');
-    $('#compose').classList.remove('on'); if (wasEdit){ toast('Modifications enregistrées.'); openDetail(p.id); return; } toast(C.remake ? (prod ? 'Ton avis est ajouté !' : p.twist ? 'Ta version à ta sauce est partagée !' : 'Bravo, c’est ajouté à la recette de la tribu !') : also.length && copied === also.length ? `Publié dans ${also.length + 1} tribus !` : 'Publié dans le carnet !'); show('fil'); }
+    $('#compose').classList.remove('on'); if (wasEdit){ toast(copied ? `Modifications enregistrées, et publié aussi dans ${copied} autre${copied > 1 ? 's' : ''} tribu${copied > 1 ? 's' : ''}.` : 'Modifications enregistrées.'); openDetail(p.id); return; } toast(C.remake ? (prod ? 'Ton avis est ajouté !' : p.twist ? 'Ta version à ta sauce est partagée !' : 'Bravo, c’est ajouté à la recette de la tribu !') : also.length && copied === also.length ? `Publié dans ${also.length + 1} tribus !` : 'Publié dans le carnet !'); show('fil'); }
   catch(e){ $('#cErr').textContent = e && e.code === 'upload' ? 'Une photo n’a pas pu être envoyée : vérifie ta connexion et réessaie.' : 'Publication impossible : vérifie ta connexion et réessaie.'; }
   finally { $('#cSend').disabled = false; $('#cSend').textContent = C.edit ? 'Enregistrer les modifications' : 'Publier dans le carnet'; }
 }
