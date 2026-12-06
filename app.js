@@ -1,5 +1,5 @@
 // Version de l'appli : si la page (index.html) est plus ancienne que ce script, on recharge une fois.
-const BUILD = '15';
+const BUILD = '16';
 if (document.documentElement.dataset.build !== BUILD){ try { if (sessionStorage.getItem('tablee_rl') !== BUILD){ sessionStorage.setItem('tablee_rl', BUILD); location.reload(); } } catch(e){} }
 'use strict';
 /* ================= utilitaires ================= */
@@ -160,37 +160,70 @@ async function enterTribe(t){
   $('#feed').innerHTML = '<p class="empty">Chargement du carnet…</p>';
   S.posts = []; S.wants = {};
   await reloadTribe();
+  subscribeRT();
+}
+// Temps réel sur la tribu ouverte, ou sur toutes mes tribus quand le fil les montre toutes.
+function subscribeRT(){
   if (rtChan) S.sb.removeChannel(rtChan);
+  const ids = scopeIds(), f = ids.length > 1 ? 'tribe_id=in.(' + ids.join(',') + ')' : 'tribe_id=eq.' + ids[0];
   const again = () => { clearTimeout(reloadT); reloadT = setTimeout(reloadTribe, 400); };
-  rtChan = S.sb.channel('tribe-' + t.id)
-    .on('postgres_changes', {event:'*', schema:'public', table:'posts', filter:'tribe_id=eq.' + t.id}, again)
-    .on('postgres_changes', {event:'*', schema:'public', table:'wants', filter:'tribe_id=eq.' + t.id}, again)
-    .on('postgres_changes', {event:'*', schema:'public', table:'comments', filter:'tribe_id=eq.' + t.id}, again)
+  rtChan = S.sb.channel('tribes-' + ids.join('-').slice(0, 80))
+    .on('postgres_changes', {event:'*', schema:'public', table:'posts', filter:f}, again)
+    .on('postgres_changes', {event:'*', schema:'public', table:'wants', filter:f}, again)
+    .on('postgres_changes', {event:'*', schema:'public', table:'comments', filter:f}, again)
     .subscribe();
 }
-const fromRow = r => ({id:r.id, kind:r.kind, name:r.name, desc:r.descr || '', source:r.source || '', photoPaths:r.photos || [], photos:(r.photos || []).map(p => urlOf(p)).filter(Boolean),
+/* ---------- fil de toutes mes tribus, avec une couleur par tribu ---------- */
+S.scope = store.get('tablee_scope', 'all');
+const multi = () => S.mode === 'sb' && S.tribes.length > 1 && S.scope === 'all';
+const scopeIds = () => multi() ? S.tribes.map(t => t.id) : (S.tribe ? [S.tribe.id] : []);
+const TCOL = ['#c4532d', '#5f7a2e', '#2f6f8f', '#8a4f9e', '#c98512', '#7a2e2e', '#2f7a68', '#b0507a'];
+const tribeColor = id => { const i = S.tribes.findIndex(t => t.id === id); return TCOL[(i < 0 ? 0 : i) % TCOL.length]; };
+const tribeName = id => (S.tribes.find(t => t.id === id) || {}).name || '';
+const tBadge = id => `<span class="tb" style="--tc:${tribeColor(id)}">${esc(tribeName(id))}</span>`;
+function renderScope(){
+  const bar = $('#scopeBar'); if (!bar) return;
+  if (S.mode !== 'sb' || S.tribes.length < 2 || !S.tribe){ bar.style.display = 'none'; return; }
+  bar.style.display = '';
+  bar.innerHTML = `<button type="button" data-scope="all" aria-pressed="${S.scope === 'all'}">Toutes mes tribus</button><button type="button" data-scope="one" aria-pressed="${S.scope !== 'all'}">${esc(S.tribe.name)}</button>`
+    + (S.scope === 'all' ? `<div class="tleg">${S.tribes.map(t => tBadge(t.id)).join('')}</div>` : '');
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-scope]'); if (!b || b.dataset.scope === S.scope) return;
+  S.scope = b.dataset.scope; store.set('tablee_scope', S.scope); renderScope(); $('#feed').innerHTML = '<p class="empty">Chargement…</p>'; reloadTribe().then(subscribeRT); });
+// Un même post copié dans plusieurs tribus n'apparaît qu'une fois, avec les pastilles de ses tribus.
+function viewGroups(){
+  const gs = groups(); if (!multi()) return gs;
+  const by = {};
+  gs.forEach(g => { const k = g.orig.author + '|' + fold(g.orig.name || ''); (by[k] = by[k] || []).push(g); });
+  return Object.values(by).map(L => {
+    const best = L.slice().sort((a, b) => (b.re - a.re) || (b.last - a.last))[0];
+    const tribes = [best.orig.tribeId, ...L.map(g => g.orig.tribeId)].filter((x, i, a) => x && a.indexOf(x) === i);
+    return {...best, tribes, last:Math.max(...L.map(g => g.last))};
+  });
+}
+const fromRow = r => ({id:r.id, tribeId:r.tribe_id, kind:r.kind, name:r.name, desc:r.descr || '', source:r.source || '', photoPaths:r.photos || [], photos:(r.photos || []).map(p => urlOf(p)).filter(Boolean),
   portions:r.portions, minutes:r.minutes, ingredients:r.ingredients || [], steps:r.steps || [], diff:r.diff || 0, tools:r.tools || [], maker:r.maker || '', style:r.style || '', abv:r.abv,
   where:r.where_buy || '', twist:r.twist || '', remakeOf:r.remake_of, rootId:r.root_id, fromTwist:r.from_twist, author:r.author, createdAt:Date.parse(r.created_at), editedAt:r.edited_at ? Date.parse(r.edited_at) : null});
-const toRow = (p, tribeId) => ({id:p.id, tribe_id:tribeId || S.tribe.id, kind:p.kind, name:p.name, descr:p.desc || '', source:p.source || '', photos:p.photoPaths || [], portions:p.portions || null, minutes:p.minutes || null,
+const toRow = (p, tribeId) => ({id:p.id, tribe_id:tribeId || p.tribeId || S.tribe.id, kind:p.kind, name:p.name, descr:p.desc || '', source:p.source || '', photos:p.photoPaths || [], portions:p.portions || null, minutes:p.minutes || null,
   ingredients:p.ingredients || [], steps:p.steps || [], diff:p.diff || 0, tools:p.tools || [], maker:p.maker || '', style:p.style || '', abv:p.abv ?? null, where_buy:p.where || '',
   twist:p.twist || '', remake_of:p.remakeOf || null, root_id:p.rootId, from_twist:p.fromTwist || null, edited_at:p.editedAt ? new Date(p.editedAt).toISOString() : null});
 async function reloadTribe(){
   if (!S.tribe) return;
-  const T = S.tribe.id;
+  const T = S.tribe.id, ids = scopeIds();
   const [P, W, M, CM] = await Promise.all([
-    S.sb.from('posts').select('*').eq('tribe_id', T).order('created_at', {ascending:false}).limit(500),
-    S.sb.from('wants').select('user_id, post_id').eq('tribe_id', T),
-    S.sb.from('members').select('user_id, role, joined_at, profiles(name, avatar)').eq('tribe_id', T),
-    S.sb.from('comments').select('*').eq('tribe_id', T).order('created_at').limit(3000)]);
+    S.sb.from('posts').select('*').in('tribe_id', ids).order('created_at', {ascending:false}).limit(800),
+    S.sb.from('wants').select('user_id, post_id').in('tribe_id', ids),
+    S.sb.from('members').select('tribe_id, user_id, role, joined_at, profiles(name, avatar)').in('tribe_id', ids),
+    S.sb.from('comments').select('*').in('tribe_id', ids).order('created_at').limit(4000)]);
   if (P.error){ $('#feed').innerHTML = '<p class="empty">Impossible de lire le carnet : vérifie ta connexion internet.</p>'; return; }
   (M.data || []).forEach(m => { S.names[m.user_id] = (m.profiles && m.profiles.name) || ''; S.avatars[m.user_id] = (m.profiles && m.profiles.avatar) || ''; });
-  S.members = (M.data || []).map(m => ({id:m.user_id, role:m.role, joined:m.joined_at ? Date.parse(m.joined_at) : 0, name:(m.profiles && m.profiles.name) || ''}));
+  S.members = (M.data || []).filter(m => m.tribe_id === T).map(m => ({id:m.user_id, role:m.role, joined:m.joined_at ? Date.parse(m.joined_at) : 0, name:(m.profiles && m.profiles.name) || ''}));
   await signUrls(Object.values(S.avatars), 'avatars');
   const cm = {}; (CM.data || []).forEach(c => { (cm[c.post_id] = cm[c.post_id] || []).push({author:c.author, text:c.text, at:Date.parse(c.created_at), mentions:c.mentions || []}); }); S.comments = cm;
   const w = {}; (W.data || []).forEach(x => { (w[x.user_id] = w[x.user_id] || []).push(x.post_id); }); S.wants = w;
   await signUrls((P.data || []).flatMap(r => r.photos || []));
   S.posts = (P.data || []).map(fromRow);
-  render(); renderInvite();
+  render(); renderInvite(); renderScope();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.mode === 'sb' && S.tribe) reloadTribe(); });
 
@@ -226,12 +259,12 @@ async function copyToTribe(p, tribeId){
   if (r.error) throw {code:'db'};
   return id;
 }
-async function uploadPhotos(postId){
+async function uploadPhotos(postId, tribeId){
   const out = [];
   for (let i = 0; i < C.photos.length && out.length < 3; i++){
     if (C.paths[i]){ out.push(C.paths[i]); continue; }
     const blob = C.blobs[i] || dataToBlob(C.photos[i]);
-    const path = `${S.tribe.id}/${postId}/${uid()}.jpg`;
+    const path = `${tribeId || S.tribe.id}/${postId}/${uid()}.jpg`;
     const r = await S.sb.storage.from('photos').upload(path, blob, {contentType:'image/jpeg', upsert:false});
     if (r.error) throw {code:'upload'};
     S.urls[path] = {url:C.photos[i], exp:Date.now() + 3600e3 * 2};   // affichage immédiat avec la photo locale
@@ -255,7 +288,7 @@ async function toggleWant(id){
   S.wants = {...S.wants, [S.me]:ids}; render(); if (curDetail) refreshDetailWant(id);
   toast(on ? 'Ajoutée à tes envies : retrouve-la dans le carnet, filtre « Mes envies ».' : 'Retirée de tes envies.');
   if (S.mode === 'sb'){
-    const r = on ? await S.sb.from('wants').insert({post_id:id, tribe_id:S.tribe.id}) : await S.sb.from('wants').delete().eq('user_id', S.me).eq('post_id', id);
+    const r = on ? await S.sb.from('wants').insert({post_id:id, tribe_id:(S.posts.find(x => x.id === id) || {}).tribeId || S.tribe.id}) : await S.sb.from('wants').delete().eq('user_id', S.me).eq('post_id', id);
     if (r.error && !/duplicate/i.test(r.error.message || '')) toast('Envie non enregistrée : réessaie.');
   } else { const d = local.read(); d.wants = ids; local.write(d); }
 }
@@ -499,8 +532,9 @@ function stackCard(g){
   const ph = ex ? `<button style="all:unset;cursor:pointer;display:block;width:100%" data-open="${o.id}" aria-label="Voir ${esc(o.name)}">${photoBlock(o)}</button>` : carousel(g);
   const madeLine = nRem ? `<div class="made"><span class="avs">${makers.slice(0, 4).map(a => ex ? exAv(a) : avatar(a)).join('')}</span>
       <span>${pr ? 'Goûté' : 'Refait'} <b>${nRem} fois</b> par ${makers.slice(0, 2).map(a => esc(!ex && a === S.me ? 'toi' : nm(a))).join(' et ')}${makers.length > 2 ? ` et ${makers.length - 2} autre${makers.length > 3 ? 's' : ''}` : ''}</span></div>` : '';
-  return `<article class="post ${nRem >= 2 ? 's2' : nRem === 1 ? 's1' : ''}" data-root="${o.id}"${pr ? ' data-pr="1"' : ''}>
-    <div class="who">${ex ? exAv(actor) : avatar(actor)}<div><div class="n">${(!ex && actor === S.me) ? 'Tu' : esc(nm(actor))} <span style="font-weight:400;color:var(--muted)">${(!ex && actor === S.me) ? verb.replace(/^a /, '').replace(/^(\S+)/, w => ({refait:'as refait', goûté:'as goûté', partagé:'as partagé', publié:'as publié'}[w] || w)) : verb}${isRe ? (!ex && o.author === S.me ? (pr ? ' ta trouvaille' : ' ta recette') : ` ${pr ? 'la trouvaille' : 'la recette'} de ${esc(nm(o.author))}`) : ''}${twist ? ((!ex && actor === S.me) ? ' à ta sauce' : ' à sa sauce') : ''}</span></div><div class="t">${ago(when)} · <span class="kind">${KIND(o.kind)}</span></div></div>${ex ? '<span class="ex">Exemple</span>' : ''}</div>
+  const tcs = !ex && g.tribes ? g.tribes : null;
+  return `<article class="post ${nRem >= 2 ? 's2' : nRem === 1 ? 's1' : ''}${tcs ? ' tcol' : ''}" data-root="${o.id}"${pr ? ' data-pr="1"' : ''}${tcs ? ` style="--tc:${tribeColor(tcs[0])}"` : ''}>
+    <div class="who">${ex ? exAv(actor) : avatar(actor)}<div><div class="n">${(!ex && actor === S.me) ? 'Tu' : esc(nm(actor))} <span style="font-weight:400;color:var(--muted)">${(!ex && actor === S.me) ? verb.replace(/^a /, '').replace(/^(\S+)/, w => ({refait:'as refait', goûté:'as goûté', partagé:'as partagé', publié:'as publié'}[w] || w)) : verb}${isRe ? (!ex && o.author === S.me ? (pr ? ' ta trouvaille' : ' ta recette') : ` ${pr ? 'la trouvaille' : 'la recette'} de ${esc(nm(o.author))}`) : ''}${twist ? ((!ex && actor === S.me) ? ' à ta sauce' : ' à sa sauce') : ''}</span></div><div class="t">${ago(when)} · <span class="kind">${KIND(o.kind)}</span></div>${tcs ? `<div class="tbs">${tcs.map(tBadge).join('')}</div>` : ''}</div>${ex ? '<span class="ex">Exemple</span>' : ''}</div>
     ${ph}
     <div class="body"><div class="vhead"><h3>${esc(o.name)}</h3>${pr ? facts(o) : ''}${o.desc ? `<p class="desc">${esc(o.desc)}</p>` : ''}${twist ? `<div class="sauce"><span class="tg">${(!ex && actor === S.me) ? 'À ta sauce' : 'À sa sauce'}</span><span>${esc(twist)}</span></div>` : ''}</div>${scoresHtml(ex ? exGroup(o) : g, true)}${madeLine}
       <div class="acts"><button class="btn vbtn" data-open="${o.id}">${pr ? 'Voir' : 'Recette'}</button>${ex ? '' : `<button class="btn pri" data-remake="${o.id}">${pr ? 'Je l’ai goûté' : 'Je l’ai refait'}</button>${wantBtn(o.id, pr)}`}</div>${ex ? '' : cmBlock(o.id)}</div>
@@ -588,7 +622,7 @@ function paintCm(id){ $$(`.post[data-root="${id}"] .cmz`).forEach(el => { el.out
 async function sendComment(id, t, mentions = []){
   const c = {author:S.me, text:t, at:Date.now(), mentions};
   if (S.mode === 'sb'){
-    const row = {post_id:id, tribe_id:S.tribe.id, text:t}; let r = await S.sb.from('comments').insert(mentions.length ? {...row, mentions} : row).select('id');
+    const row = {post_id:id, tribe_id:(S.posts.find(x => x.id === id) || {}).tribeId || S.tribe.id, text:t}; let r = await S.sb.from('comments').insert(mentions.length ? {...row, mentions} : row).select('id');
     if (r.error && mentions.length) r = await S.sb.from('comments').insert(row).select('id');   // base pas encore à jour : on envoie sans les mentions
     if (r.error){ toast('Commentaire non envoyé : réessaie.'); return false; }
     const cid = r.data && r.data[0] && r.data[0].id; if (cid) pushFn({action:'comment', comments:[cid]}).catch(e => console.warn('notification non envoyée', e)); }
@@ -619,7 +653,7 @@ function postCard(p){
 }
 function render(){
   // fil
-  let L = groups().sort((a, b) => b.last - a.last);
+  let L = viewGroups().sort((a, b) => b.last - a.last);
   if (feedK !== 'all') L = L.filter(g => (g.orig.kind || 'plat') === feedK);
   const feed = $('#feed');
   const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#feed .cmf');
@@ -639,7 +673,7 @@ function thumb(g){
 }
 function renderBook(){
   const q = $('#q').value.trim().toLowerCase(), sort = $('#sort').value;
-  let G = S.posts.length ? groups() : EXAMPLES.map(exGroup);
+  let G = S.posts.length ? viewGroups() : EXAMPLES.map(exGroup);
   if (bookK !== 'all') G = G.filter(g => (g.orig.kind || 'plat') === bookK);
   if (q) G = G.filter(g => (g.orig.name + ' ' + (g.orig.ingredients || []).join(' ')).toLowerCase().includes(q));
   if (BT.wants) G = G.filter(g => myWants().includes(g.orig.id));
@@ -650,15 +684,16 @@ function renderBook(){
     : BT.kitchen && !S.kitchen.length ? 'Indique d’abord tes ustensiles dans Moi › Ma cuisine.' : 'Aucune recette ne correspond.';
   $('#book').innerHTML = G.length ? G.map(g => `<button class="row" data-open="${g.orig.id}">
       ${thumb(g)}
-      <span class="tx"><b>${esc(g.orig.name)}</b><span>${g.prod ? esc(g.orig.style || 'Trouvaille') : `difficulté ${Math.round(g.diff)}/5${g.minutes ? ' · ' + g.minutes + ' min' : ''}`}${g.wants ? ` · ♡ ${g.wants}` : ''}${g.ex ? ' · exemple' : ''}</span></span>
+      <span class="tx"><b>${esc(g.orig.name)}</b>${g.tribes ? `<span class="tdots">${g.tribes.map(t => `<i style="background:${tribeColor(t)}" title="${esc(tribeName(t))}"></i>`).join('')}</span>` : ''}<span>${g.prod ? esc(g.orig.style || 'Trouvaille') : `difficulté ${Math.round(g.diff)}/5${g.minutes ? ' · ' + g.minutes + ' min' : ''}`}${g.wants ? ` · ♡ ${g.wants}` : ''}${g.ex ? ' · exemple' : ''}</span></span>
       ${ixHtml(g)}</button>`).join('')
     : `<p class="empty">${why}</p>`;
 }
 function renderMe(){
-  const mine = S.posts.filter(p => p.author === S.me);
+  const here = S.posts.filter(p => !p.tribeId || !S.tribe || p.tribeId === S.tribe.id);
+  const mine = here.filter(p => p.author === S.me);
   const roots = new Set(mine.filter(p => !p.remakeOf).map(p => p.id));
-  const refaits = S.posts.filter(p => p.remakeOf && roots.has(p.rootId) && p.author !== S.me).length;
-  const envies = groups().filter(g => g.orig.author === S.me).reduce((a, g) => a + g.wants, 0);
+  const refaits = here.filter(p => p.remakeOf && roots.has(p.rootId) && p.author !== S.me).length;
+  const envies = groups().filter(g => g.orig.author === S.me && roots.has(g.orig.id)).reduce((a, g) => a + g.wants, 0);
   $('#myStats').innerHTML = `<div class="stat"><b>${roots.size}</b><span>recettes partagées</span></div>
     <div class="stat"><b>${refaits}</b><span>fois refaites par la tribu</span></div>
     <div class="stat"><b>${envies}</b><span>envies de les faire</span></div>`;
@@ -840,13 +875,14 @@ function openCompose(remakeRoot, editId, variantId){
   $('#cTitle').textContent = C.edit ? 'Modifier' : C.remake ? (C.kind === 'trouvaille' ? 'Je l’ai goûté' : 'Je l’ai refait') : 'Nouveau plat';
   const lockKind = C.remake || (C.edit && S.posts.some(x => x.rootId === C.edit.id && x.id !== C.edit.id));
   $('#aiBox').style.display = C.remake ? 'none' : ''; $('#prodBox').style.display = C.remake ? 'none' : ''; $('#cKind').style.display = lockKind ? 'none' : '';
-  const others = S.mode === 'sb' && !C.remake ? S.tribes.filter(t => !S.tribe || t.id !== S.tribe.id) : [];
+  const home = (C.edit && C.edit.tribeId) || (S.tribe && S.tribe.id);
+  const others = S.mode === 'sb' && !C.remake ? S.tribes.filter(t => t.id !== home) : [];
   C.alsoTribes = (C.alsoTribes || []).filter(id => others.some(t => t.id === id));
   $('#alsoBox').style.display = others.length ? '' : 'none';
   $('#alsoBox .lbl').textContent = C.edit ? 'Publier aussi dans d’autres tribus' : 'Publier aussi dans';
   drawAlso(others);
   $('#alsoHint').textContent = !S.tribe ? '' : C.edit ? 'Coche une tribu pour y publier aussi ce post. Elle en reçoit une copie à part : ce que tu modifies ici ne s’y reportera pas.'
-    : `Toujours publié dans « ${S.tribe.name} ». Chaque tribu cochée reçoit sa propre copie, avec ses refaits, envies et commentaires.`;
+    : `Toujours publié dans « ${tribeName(home) || S.tribe.name} ». Chaque tribu cochée reçoit sa propre copie, avec ses refaits, envies et commentaires.`;
   if (C.edit && others.length){   // où ce post a-t-il déjà été publié ? (même nom, même auteur)
     const ed = C.edit;
     S.sb.from('posts').select('tribe_id').eq('author', S.me).eq('name', ed.name).is('remake_of', null).in('tribe_id', others.map(t => t.id))
@@ -985,7 +1021,8 @@ async function sendPost(){
   const p = {...(C.edit || {}), id, kind:C.kind, name, desc:$('#cDesc').value.trim(), source:$('#cSrc').value.trim(), photos:C.photos.slice(0, 3), portions:+$('#cPort').value || null, minutes:+$('#cMin').value || null,
     ingredients:prod ? [] : lines('#cIng'), steps:prod ? [] : lines('#cSteps'), gout:0, diff:(prod || C.remake) ? 0 : C.diff, tools:prod ? [] : C.tools.slice(),
     maker:prod ? $('#pMaker').value.trim() : '', style:prod ? $('#pStyle').value.trim() : '', abv:prod ? (+String($('#pAbv').value).replace(',', '.') || null) : null, where:prod ? $('#pWhere').value.trim() : '', author:S.me, createdAt:C.edit ? C.edit.createdAt : Date.now(),
-    remakeOf:C.edit ? (C.edit.remakeOf || null) : C.remake ? C.remake.id : null, rootId:C.edit ? (C.edit.rootId || id) : C.remake ? C.remake.id : id};
+    remakeOf:C.edit ? (C.edit.remakeOf || null) : C.remake ? C.remake.id : null, rootId:C.edit ? (C.edit.rootId || id) : C.remake ? C.remake.id : id,
+    tribeId:(C.edit && C.edit.tribeId) || (C.remake && C.remake.tribeId) || (S.tribe && S.tribe.id)};
   if (C.edit) p.editedAt = Date.now();
   const tw = (C.remake && !prod && $('#cSauceOn').checked) ? $('#cTwist').value.trim() : '';
   if (C.remake && !prod && $('#cSauceOn').checked && !tw){ $('#cErr').textContent = 'Dis en quelques mots ce que tu as ajouté ou changé.'; return; }
@@ -993,7 +1030,7 @@ async function sendPost(){
   for (const k of ['rootName','rootAuthor']) if (p[k] === undefined) delete p[k];
   $('#cSend').disabled = true; $('#cSend').textContent = C.edit ? 'Enregistrement…' : 'Publication…';
   const wasEdit = !!C.edit;
-  try { if (S.mode === 'sb'){ const old = (C.edit && C.edit.photoPaths) || []; p.photoPaths = await uploadPhotos(id); p.photos = C.photos.slice(0, 3);
+  try { if (S.mode === 'sb'){ const old = (C.edit && C.edit.photoPaths) || []; p.photoPaths = await uploadPhotos(id, p.tribeId); p.photos = C.photos.slice(0, 3);
       const gone = old.filter(x => !p.photoPaths.includes(x)); if (gone.length) S.sb.storage.from('photos').remove(gone); }
     await savePost(p);
     const also = (S.mode === 'sb' && !C.remake && !(wasEdit && p.remakeOf)) ? (C.alsoTribes || []).filter(t => !C.alreadyIn.includes(t)) : [];
